@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Relay — Multi-Agent Workflow Automation</title>
+<link rel="stylesheet" href="assets/ds.css" />
+<style>
+  :root { --accent: var(--violet); --accent-t: var(--violet-t); --accent-t2: var(--violet-t2); }
+
+  .app { flex:1; display:grid; grid-template-columns: 268px 1fr 340px; overflow:hidden; }
+  .pane { overflow-y:auto; min-height:0; }
+
+  /* run controls bar */
+  .runbar { height:50px; flex:none; display:flex; align-items:center; gap:12px; padding:0 18px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .runbar .case { font-weight:700; font-size:13.5px; }
+  .runbar .casesub { font-family:var(--mono); font-size:11px; color:var(--ink-3); }
+
+  /* LEFT — workflow graph */
+  .graph { background:var(--surface); border-right:1px solid var(--border); padding:18px 16px; }
+  .graph-h { font-family:var(--mono); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-4); margin-bottom:16px; }
+  .gnode { display:flex; gap:12px; padding-bottom:16px; position:relative; }
+  .gnode:not(:last-child)::before { content:''; position:absolute; left:13px; top:28px; bottom:2px; width:2px; background:var(--border); }
+  .gnode.done:not(:last-child)::before { background:var(--mint); }
+  .gn-ic { width:28px; height:28px; border-radius:8px; flex:none; display:grid; place-items:center; font-size:13px; font-weight:700; background:var(--surface-2); color:var(--ink-3); border:1.5px solid var(--border); z-index:1; transition:all .2s; }
+  .gnode.done .gn-ic { background:var(--mint); color:#fff; border-color:var(--mint); }
+  .gnode.running .gn-ic { background:var(--accent); color:#fff; border-color:var(--accent); animation:pulse 1.2s infinite; }
+  .gnode.await .gn-ic { background:var(--amber); color:#fff; border-color:var(--amber); animation:pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100%{ box-shadow:0 0 0 0 var(--accent-t2);} 50%{ box-shadow:0 0 0 6px transparent;} }
+  .gn-b .gn-t { font-size:13px; font-weight:700; line-height:1.2; }
+  .gn-b .gn-r { font-family:var(--mono); font-size:10px; color:var(--ink-4); margin-top:3px; }
+  .gnode.pending { opacity:.45; }
+  .gn-status { margin-left:auto; font-family:var(--mono); font-size:9.5px; align-self:center; padding:2px 7px; border-radius:99px; }
+
+  /* CENTER — run trace */
+  .trace { display:flex; flex-direction:column; overflow:hidden; }
+  .trace-scroll { flex:1; overflow-y:auto; padding:24px 30px; }
+  .trace-empty { max-width:440px; margin:60px auto 0; text-align:center; }
+  .trace-empty h2 { font-size:23px; font-weight:800; letter-spacing:-0.02em; }
+  .trace-empty p { color:var(--ink-2); font-size:14px; margin-top:10px; line-height:1.55; }
+
+  .tstep { max-width:680px; margin:0 auto 14px; border:1px solid var(--border); border-radius:var(--r); background:var(--surface); overflow:hidden; box-shadow:var(--sh-sm); }
+  .tstep-h { display:flex; align-items:center; gap:11px; padding:13px 15px; cursor:pointer; }
+  .tstep-ic { width:26px; height:26px; border-radius:7px; flex:none; display:grid; place-items:center; font-size:12px; font-weight:700; color:#fff; }
+  .tstep-t { font-weight:700; font-size:13.5px; }
+  .tstep-role { font-family:var(--mono); font-size:10.5px; color:var(--ink-3); }
+  .tstep-dur { margin-left:auto; font-family:var(--mono); font-size:10px; color:var(--ink-4); }
+  .tstep-body { padding:0 15px 14px 52px; font-size:12.5px; }
+  .think { color:var(--ink-2); line-height:1.55; font-style:italic; border-left:2px solid var(--border-2); padding-left:11px; margin-bottom:11px; }
+  .toolcall { background:#1b1b18; border-radius:8px; padding:11px 13px; font-family:var(--mono); font-size:11px; color:#e8e8e1; line-height:1.6; margin-bottom:9px; overflow-x:auto; }
+  .toolcall .fn { color:oklch(0.78 0.12 305); }
+  .toolcall .key { color:oklch(0.7 0.1 200); }
+  .toolcall .str { color:oklch(0.78 0.11 145); }
+  .toolcall .ret { color:#8e8e85; }
+  .output { background:var(--accent-t); border-radius:8px; padding:10px 13px; font-size:12.5px; line-height:1.55; color:var(--ink); }
+  .output b { color:var(--accent); }
+
+  /* human approval card */
+  .approve { max-width:680px; margin:0 auto 14px; border:1.5px solid var(--amber); border-radius:var(--r); background:var(--amber-t); padding:16px; box-shadow:var(--sh-md); }
+  .approve-h { display:flex; align-items:center; gap:9px; font-weight:800; font-size:14px; color:var(--amber); }
+  .approve p { font-size:13px; color:var(--ink); margin-top:9px; line-height:1.5; }
+  .approve .row { display:flex; gap:9px; margin-top:14px; }
+  .approve .det { background:#fff; border-radius:8px; padding:11px 13px; margin-top:11px; font-size:12.5px; }
+  .approve .det div { display:flex; justify-content:space-between; padding:3px 0; }
+  .approve .det .k { color:var(--ink-3); font-family:var(--mono); font-size:11px; }
+  .approve .det .v { font-weight:700; }
+
+  .done-banner { max-width:680px; margin:8px auto 0; text-align:center; padding:16px; background:var(--mint-t); border-radius:var(--r); color:var(--mint); font-weight:700; font-size:14px; }
+
+  /* RIGHT — state */
+  .state { background:var(--surface); border-left:1px solid var(--border); padding:18px 16px; }
+  .state-h { font-weight:700; font-size:14px; margin-bottom:4px; }
+  .state-sub { color:var(--ink-3); font-size:11.5px; margin-bottom:16px; line-height:1.4; }
+  .req-card { background:var(--surface-2); border-radius:var(--r); padding:13px; margin-bottom:18px; font-size:12.5px; }
+  .req-card .rt { font-weight:700; margin-bottom:7px; font-size:12.5px; }
+  .req-card .rl { color:var(--ink-2); line-height:1.5; }
+  .kv { display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid var(--border); font-size:12px; }
+  .kv:last-child { border:none; }
+  .kv .k { font-family:var(--mono); font-size:11px; color:var(--ink-3); }
+  .kv .v { font-weight:600; text-align:right; }
+  .kv .v.new { animation:flash 1s ease; }
+  @keyframes flash { 0%{ background:var(--accent-t2);} 100%{ background:transparent;} }
+
+  /* architecture */
+  .arch-wrap { flex:1; overflow:auto; }
+  .arch-inner { padding:34px 40px 60px; min-width:1040px; }
+  .arch-title { font-size:21px; font-weight:800; letter-spacing:-0.02em; }
+  .arch-desc { color:var(--ink-2); font-size:14px; margin-top:7px; max-width:72ch; line-height:1.55; }
+  .lane { margin-top:26px; }
+  .lane-label { font-family:var(--mono); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-4); margin-bottom:12px; display:flex; align-items:center; gap:10px;}
+  .lane-label::after { content:''; flex:1; height:1px; background:var(--border); }
+  .flow { display:flex; align-items:stretch; }
+  .flow .node { flex:1; min-width:0; }
+  .arrow { flex:none; width:42px; display:grid; place-items:center; color:var(--ink-4); }
+  .arrow.up { color:var(--amber); }
+  .node.accent { border-color:var(--accent); background:var(--accent-t); }
+  .node.ghost { background:var(--surface-2); border-style:dashed; }
+  .node.warn { border-color:var(--amber); background:var(--amber-t); }
+  .legend { display:flex; gap:18px; margin-top:30px; flex-wrap:wrap; padding-top:18px; border-top:1px solid var(--border); }
+  .legend div { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--ink-2); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const V = 'oklch(0.55 0.12 305)';
+const MINT = 'oklch(0.55 0.11 168)';
+const BLUE = 'oklch(0.55 0.12 256)';
+const AMBER = 'oklch(0.58 0.11 70)';
+
+/* workflow nodes (left graph) */
+const NODES = [
+  { id:'router',  t:'Router',         r:'classify intent', ic:'⎇', col:'#5C5C55' },
+  { id:'triage',  t:'Triage agent',   r:'extract entities', ic:'◎', col:V },
+  { id:'retrieve',t:'Policy retrieval',r:'tool · Atlas RAG', ic:'⌕', col:BLUE },
+  { id:'lookup',  t:'Account lookup',  r:'tool · billing API', ic:'⛁', col:BLUE },
+  { id:'draft',   t:'Resolution agent',r:'draft outcome', ic:'✎', col:V },
+  { id:'critic',  t:'Critic',          r:'policy check', ic:'⚖', col:V },
+  { id:'human',   t:'Human approval',  r:'interrupt · HITL', ic:'☖', col:AMBER },
+  { id:'execute', t:'Execute refund',  r:'tool · billing API', ic:'⇅', col:BLUE },
+  { id:'notify',  t:'Notify & close',  r:'tool · email', ic:'✉', col:MINT },
+];
+
+/* run trace steps (1:1 with nodes, minus we render human specially) */
+const STEPS = [
+  { node:'router', kind:'agent', col:'#5C5C55', think:'New inbound on the disputes queue. Classifying so I route to the right sub-graph.',
+    output:'Intent → <b>refund_dispute</b> · priority <b>P2</b> · channel email', dur:'0.4s' },
+  { node:'triage', kind:'agent', col:V, think:'Pulling the structured fields the downstream tools will need from the free-text complaint.',
+    tool:{ fn:'extract_fields', args:{ schema:'DisputeInput' }, ret:'{ order_id:"A-4821", amount:148.00, reason:"item_not_as_described", sentiment:"frustrated" }' },
+    output:'Extracted order <b>A-4821</b>, amount <b>$148.00</b>, reason <b>item_not_as_described</b>.', dur:'1.1s' },
+  { node:'retrieve', kind:'tool', col:BLUE, think:'I should ground the decision in the actual refund policy rather than guess the threshold.',
+    tool:{ fn:'knowledge.search', args:{ q:'refund eligibility item not as described', src:'Atlas' }, ret:'"Items not as described are eligible for full refund within 30 days. Refunds over $100 require supervisor approval."' },
+    output:'Policy retrieved: <b>full refund eligible</b>, but amounts <b>over $100 need approval</b>.', dur:'0.8s' },
+  { node:'lookup', kind:'tool', col:BLUE, think:'Verifying the order is real, delivered, and the customer hasn’t already been refunded.',
+    tool:{ fn:'billing.getOrder', args:{ id:'A-4821' }, ret:'{ status:"delivered", total:148.00, refunded:0, customer_tier:"gold", age_days:11 }' },
+    output:'Order is <b>delivered</b>, <b>11 days</b> old, <b>$0 refunded</b>, customer is <b>gold tier</b>. Within window.', dur:'0.6s' },
+  { node:'draft', kind:'agent', col:V, think:'All checks pass. Drafting a full refund + apology, matching our gold-tier tone guidelines.',
+    output:'Proposed: <b>full refund $148.00</b> to original payment + apology note + 10% goodwill code.', dur:'1.4s' },
+  { node:'critic', kind:'agent', col:V, think:'Validating the draft against policy and guardrails before anything touches money.',
+    tool:{ fn:'self_check', args:{ rules:['policy','tone','amount_threshold'] }, ret:'{ policy:"pass", tone:"pass", amount_threshold:"FLAG: $148 > $100 → human approval required" }' },
+    output:'Draft is compliant, but amount exceeds the <b>$100</b> auto-approve limit → <b>escalating to a human</b>.', dur:'0.7s' },
+];
+
+const HUMAN = { node:'human', amount:'$148.00', order:'A-4821', tier:'Gold', risk:'Above $100 auto-limit' };
+
+const TAIL = [
+  { node:'execute', kind:'tool', col:BLUE, think:'Approval received. Issuing the refund idempotently with the approval id attached.',
+    tool:{ fn:'billing.issueRefund', args:{ order:'A-4821', amount:148.00, approver:'you', idem:'rf_a4821' }, ret:'{ ok:true, refund_id:"rf_88213", eta:"3-5 days" }' },
+    output:'Refund <b>rf_88213</b> issued — <b>$148.00</b>, ETA 3–5 days.', dur:'0.9s' },
+  { node:'notify', kind:'tool', col:MINT, think:'Closing the loop with the customer and the ticket, then ending the graph.',
+    tool:{ fn:'email.send + ticket.close', args:{ to:'customer', template:'refund_confirm' }, ret:'{ sent:true, ticket:"closed" }' },
+    output:'Customer notified, goodwill code attached, ticket <b>closed</b>. Run complete.', dur:'0.5s' },
+];
+
+const ALL = [...STEPS, HUMAN, ...TAIL]; // ordered run incl. human marker
+
+function ToolCall({ tool }) {
+  return (
+    <div className="toolcall">
+      <span className="fn">{tool.fn}</span>(
+      {Object.entries(tool.args).map(([k,v],i)=>(
+        <span key={k}>{i>0?', ':''}<span className="key">{k}</span>=<span className="str">{typeof v==='string'?`"${v}"`:JSON.stringify(v)}</span></span>
+      ))})
+      <div className="ret">→ {tool.ret}</div>
+    </div>
+  );
+}
+
+function Product() {
+  const [cursor, setCursor] = useState(0);  // number of run-items committed
+  const [playing, setPlaying] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  const scrollRef = useRef(null);
+
+  const humanIndex = STEPS.length;          // position of HUMAN in ALL
+  const atHuman = cursor === humanIndex && !approved && !rejected;
+  const finished = cursor >= ALL.length && approved;
+
+  // autoplay advance
+  useEffect(()=>{
+    if(!playing) return;
+    if(atHuman) { setPlaying(false); return; }       // pause for human
+    if(cursor >= ALL.length) { setPlaying(false); return; }
+    const t = setTimeout(()=>setCursor(c=>c+1), 1050);
+    return ()=>clearTimeout(t);
+  }, [playing, cursor, atHuman]);
+
+  useEffect(()=>{ if(scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [cursor, approved]);
+
+  function reset(){ setCursor(0); setPlaying(false); setApproved(false); setRejected(false); }
+  function approve(){ setApproved(true); setCursor(c=>c+1); setPlaying(true); }
+  function reject(){ setRejected(true); }
+
+  // node statuses for the graph
+  function nodeStatus(i){
+    const stepItem = ALL[Math.min(cursor, ALL.length-1)];
+    // map node id -> first index in ALL
+    const idxOf = NODES[i].id;
+    const pos = ALL.findIndex(s=>s.node===idxOf);
+    if(pos < 0) return 'pending';
+    if(NODES[i].id==='human'){
+      if(approved) return 'done';
+      if(atHuman) return 'await';
+      if(rejected) return 'await';
+      return cursor>humanIndex ? 'done' : 'pending';
+    }
+    if(pos < cursor) return 'done';
+    if(pos === cursor && playing) return 'running';
+    if(pos === cursor && !playing && cursor>0 && !atHuman) return 'running';
+    return 'pending';
+  }
+
+  // visible run items
+  const visible = ALL.slice(0, cursor);
+
+  return (
+    <div className="app">
+      {/* LEFT graph */}
+      <div className="graph pane">
+        <div className="graph-h">Workflow · LangGraph</div>
+        {NODES.map((n,i)=>{
+          const st = nodeStatus(i);
+          return (
+            <div className={'gnode '+st} key={n.id}>
+              <div className="gn-ic" style={st==='pending'?{}:{}}>{st==='done'?'✓':n.ic}</div>
+              <div className="gn-b">
+                <div className="gn-t">{n.t}</div>
+                <div className="gn-r">{n.r}</div>
+              </div>
+              {st==='running' && <span className="gn-status" style={{background:'var(--accent-t)', color:'var(--accent)'}}>run</span>}
+              {st==='await' && <span className="gn-status" style={{background:'var(--amber-t)', color:'var(--amber)'}}>wait</span>}
+              {st==='done' && <span className="gn-status" style={{background:'var(--mint-t)', color:'var(--mint)'}}>ok</span>}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* CENTER trace */}
+      <div className="trace pane" style={{overflow:'hidden'}}>
+        <div className="runbar">
+          <span className="chip violet">●&nbsp; refund_dispute</span>
+          <div><div className="case">Run · dispute #4821</div></div>
+          <div style={{flex:1}}></div>
+          {!finished && <button className="btn btn-accent" onClick={()=>{ if(cursor>=ALL.length){return;} setPlaying(p=>!p); }} disabled={atHuman}>
+            {playing? '❙❙ Pause' : (cursor===0?'▶ Run workflow':'▶ Resume')}
+          </button>}
+          <button className="btn" onClick={()=>{ if(atHuman||cursor>=ALL.length) return; setCursor(c=>c+1); }} disabled={playing||atHuman||cursor>=ALL.length}>Step</button>
+          <button className="btn btn-ghost" onClick={reset}>↺ Reset</button>
+        </div>
+        <div className="trace-scroll" ref={scrollRef}>
+          {cursor===0 && (
+            <div className="trace-empty fade-in">
+              <h2>A team of agents, one inbound request.</h2>
+              <p>Press <strong>Run</strong> to watch Relay triage the dispute, retrieve policy, call tools, and pause for your approval before it moves money.</p>
+            </div>
+          )}
+          {visible.map((s,i)=>{
+            if(s.node==='human'){
+              return null; // human handled below when reached
+            }
+            const node = NODES.find(n=>n.id===s.node);
+            return (
+              <div className="tstep fade-in" key={i}>
+                <div className="tstep-h">
+                  <div className="tstep-ic" style={{background:s.col}}>{s.kind==='tool'?'⚙':node.ic}</div>
+                  <div>
+                    <div className="tstep-t">{node.t}</div>
+                    <div className="tstep-role">{s.kind==='tool'?'tool call':'reasoning step'} · {node.r}</div>
+                  </div>
+                  <div className="tstep-dur">{s.dur}</div>
+                </div>
+                <div className="tstep-body">
+                  <div className="think">“{s.think}”</div>
+                  {s.tool && <ToolCall tool={s.tool} />}
+                  <div className="output" dangerouslySetInnerHTML={{__html:s.output}} />
+                </div>
+              </div>
+            );
+          })}
+
+          {/* human approval interrupt */}
+          {atHuman && (
+            <div className="approve fade-in">
+              <div className="approve-h">☖ Human approval required</div>
+              <p>The graph hit a <strong>checkpointed interrupt</strong>. The refund is policy-compliant but exceeds the $100 auto-approve threshold. State is persisted — you can approve now or hours from now and the run resumes exactly here.</p>
+              <div className="det">
+                <div><span className="k">order</span><span className="v">{HUMAN.order}</span></div>
+                <div><span className="k">refund amount</span><span className="v" style={{color:'var(--amber)'}}>{HUMAN.amount}</span></div>
+                <div><span className="k">customer tier</span><span className="v">{HUMAN.tier}</span></div>
+                <div><span className="k">why escalated</span><span className="v">{HUMAN.risk}</span></div>
+              </div>
+              <div className="row">
+                <button className="btn btn-accent" onClick={approve}>✓ Approve refund</button>
+                <button className="btn" onClick={reject}>Reject</button>
+              </div>
+            </div>
+          )}
+          {rejected && (
+            <div className="done-banner fade-in" style={{background:'var(--rose-t)', color:'var(--rose)'}}>Run halted — refund rejected. Customer routed to a human agent.</div>
+          )}
+          {finished && (
+            <div className="done-banner fade-in">✓ Workflow complete · 9 nodes · 1 human approval · 6.4s</div>
+          )}
+        </div>
+      </div>
+
+      {/* RIGHT state */}
+      <div className="state pane">
+        <div className="state-h">Inbound request</div>
+        <div className="state-sub">The trigger that started this run.</div>
+        <div className="req-card">
+          <div className="rt">✉ “My order arrived damaged”</div>
+          <div className="rl">“I received order A-4821 yesterday and the item is completely different from the photos. I’d like a refund please — this is really disappointing.”</div>
+          <div style={{marginTop:9, fontFamily:'var(--mono)', fontSize:10.5, color:'var(--ink-4)'}}>from: gold-tier customer · disputes@</div>
+        </div>
+
+        <div className="state-h" style={{marginTop:6}}>Shared state</div>
+        <div className="state-sub">Accumulates as nodes run — checkpointed for resumable runs.</div>
+        <div>
+          {cursor>=1 && <div className="kv"><span className="k">intent</span><span className="v new">refund_dispute</span></div>}
+          {cursor>=2 && <div className="kv"><span className="k">order_id</span><span className="v new">A-4821</span></div>}
+          {cursor>=2 && <div className="kv"><span className="k">amount</span><span className="v new">$148.00</span></div>}
+          {cursor>=3 && <div className="kv"><span className="k">policy</span><span className="v new">full refund ✓</span></div>}
+          {cursor>=4 && <div className="kv"><span className="k">order_status</span><span className="v new">delivered</span></div>}
+          {cursor>=4 && <div className="kv"><span className="k">customer_tier</span><span className="v new">gold</span></div>}
+          {cursor>=6 && <div className="kv"><span className="k">needs_approval</span><span className="v new" style={{color:'var(--amber)'}}>true</span></div>}
+          {approved && <div className="kv"><span className="k">approved_by</span><span className="v new" style={{color:'var(--mint)'}}>human ✓</span></div>}
+          {cursor>=ALL.length && approved && <div className="kv"><span className="k">refund_id</span><span className="v new">rf_88213</span></div>}
+          {cursor===0 && <div style={{color:'var(--ink-4)', fontSize:12, padding:'14px 0'}}>Empty — run hasn’t started.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---- architecture ---- */
+function ArrowRight({up}) {
+  return <div className={'arrow'+(up?' up':'')}><svg viewBox="0 0 42 20"><line x1="0" y1="10" x2="34" y2="10" stroke="currentColor" strokeWidth="1.5"/><path d="M34 5 L41 10 L34 15" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg></div>;
+}
+function Node({ title, sub, tags, cls='' }) {
+  return (<div className={'node '+cls}><div className="node-title">{title}</div><div className="node-sub">{sub}</div>{tags && <div className="node-tag">{tags.map((t,i)=><span key={i}>{t}</span>)}</div>}</div>);
+}
+function Architecture() {
+  return (
+    <div className="arch-wrap arch-canvas">
+      <div className="arch-inner">
+        <div className="arch-title">Relay — agent orchestration architecture</div>
+        <p className="arch-desc">A <strong>LangGraph state machine</strong>: nodes are agents/tools, edges are conditional. A critic can loop back, a human-in-the-loop <strong>interrupt</strong> pauses the run, and a checkpointer persists state so runs are durable and resumable.</p>
+
+        <div className="lane">
+          <div className="lane-label">The graph · per request</div>
+          <div className="flow">
+            <Node title="Router" sub="Classifies intent, selects the sub-graph + tool budget." tags={['entry node','intent']} />
+            <ArrowRight/>
+            <Node title="Planner / agents" sub="Triage → draft → critic. Agents reason and call tools." tags={['ReAct','structured out']} cls="accent" />
+            <ArrowRight/>
+            <Node title="Critic (conditional)" sub="Validates output; on fail, edge loops back to re-plan." tags={['self-check','retry ≤ 2']} cls="accent" />
+            <ArrowRight up/>
+            <Node title="Human interrupt" sub="Risky actions pause the graph and wait for approval." tags={['interrupt()','resumable']} cls="warn" />
+            <ArrowRight/>
+            <Node title="Executor → End" sub="Idempotent side-effects, then terminal node." tags={['idempotency key']} />
+          </div>
+        </div>
+
+        <div className="lane">
+          <div className="lane-label">What the graph can reach</div>
+          <div className="flow">
+            <Node title="Tool registry" sub="Typed, permissioned tools — each with a schema + scopes." tags={['billing','email','Atlas RAG']} />
+            <ArrowRight/>
+            <Node title="Memory" sub="Short-term scratchpad + long-term store for prior cases." tags={['thread state','vector recall']} />
+            <ArrowRight/>
+            <Node title="Checkpointer" sub="Persists state after every node → durable, replayable runs." tags={['Postgres','time-travel']} cls="accent" />
+            <ArrowRight/>
+            <Node title="Guardrails" sub="Tool-call allow-lists, spend caps, PII + injection screening." tags={['policy engine','spend cap']} cls="warn" />
+          </div>
+        </div>
+
+        <div className="lane">
+          <div className="lane-label">Platform · cross-cutting</div>
+          <div className="flow">
+            <Node title="Serving" sub="Self-hosted models behind one OpenAI-compatible gateway." tags={['vLLM','router','fallback']} cls="ghost" />
+            <ArrowRight/>
+            <Node title="Observability" sub="Full step trace: thoughts, tool I/O, tokens, latency, cost." tags={['OpenTelemetry','→ Lens']} cls="ghost" />
+            <ArrowRight/>
+            <Node title="Evaluation" sub="Trajectory + outcome eval on logged runs; regression gates." tags={['LangSmith','trajectory eval']} cls="ghost" />
+            <ArrowRight/>
+            <Node title="CI / CD" sub="Graphs are versioned; eval-gated, canaried rollouts." tags={['GitHub Actions','canary']} cls="ghost" />
+          </div>
+        </div>
+
+        <div className="legend">
+          <div><span className="dot" style={{background:'var(--accent)'}}></span> Orchestration core</div>
+          <div><span className="dot" style={{background:'var(--amber)'}}></span> Safety / human control</div>
+          <div><span className="dot" style={{background:'var(--border-2)', border:'1px dashed var(--ink-4)'}}></span> Shared platform</div>
+          <div style={{marginLeft:'auto', fontFamily:'var(--mono)', fontSize:11, color:'var(--ink-4)'}}>talk-track: graph &gt; chains · interrupts · durability</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  const [view,setView]=useState('product');
+  return (
+    <div className="proto-root">
+      <div className="topbar">
+        <div className="brand-mark">R</div>
+        <div><div className="brand-name">Relay</div><div className="brand-sub">Multi-agent workflow automation</div></div>
+        <div style={{flex:1}}></div>
+        <div className="seg">
+          <button className={view==='product'?'active':''} onClick={()=>setView('product')}>Product</button>
+          <button className={view==='arch'?'active':''} onClick={()=>setView('arch')}>Architecture</button>
+        </div>
+        <div style={{flex:1}}></div>
+        <a href="index.html" className="btn btn-ghost" style={{textDecoration:'none'}}>← Portfolio</a>
+        <span className="chip violet">Project 02</span>
+      </div>
+      {view==='product'? <Product/> : <Architecture/>}
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
